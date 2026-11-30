@@ -5,9 +5,13 @@ const EASE = 0.9;
 // Scroll/drag distance (px) that moves the row by one look.
 const SCROLL_PER_LOOK = 600;
 const DRAG_PER_LOOK = 320;
-// Space between models: 1.4 = the gap is 40% of a card's width.
+// Space between models: 1.15 = cards are 15% apart (the photo's own
+// background is blended away, so the visible gap is bigger than that).
 // Higher = more space between pictures, but smaller pictures.
-const GAP = 1.4;
+const GAP = 1.15;
+// Angle between two models on the circle. Bigger = fewer, larger models
+// in view (40° shows about 5 at a time).
+const STEP = (40 * Math.PI) / 180;
 
 const mod = (value, length) =>
   ((value % length) + length) % length;
@@ -81,7 +85,7 @@ export default function Lineup({ looks, start, onPick, onFocus }) {
       row.radius = galleryWidth * (mobile ? 0.7 : 0.48);
 
       // Distance between two neighbouring models at the front.
-      const neighbour = row.radius * Math.sin((Math.PI * 2) / count);
+      const neighbour = row.radius * Math.sin(STEP);
 
       // Card size comes from that distance, so there is always a clear
       // gap between models. Photos are 2:3.
@@ -217,13 +221,13 @@ export default function Lineup({ looks, start, onPick, onFocus }) {
 
       row.lastDrawn = row.position;
 
-      const step = (Math.PI * 2) / count;
-
       Array.from(strip.current.children).forEach((card, index) => {
         // Where this model is on the circle: 0 = front centre.
         const offset =
           mod(index - row.position + count / 2, count) - count / 2;
-        const angle = offset * step;
+        // Looks far round the back are hidden, so the loop never shows
+        // its seam even though 10 × 40° is more than a full circle.
+        const angle = clamp(offset * STEP, -Math.PI, Math.PI);
 
         const front = Math.cos(angle); // 1 front, 0 sides, -1 back
         const depth = (front + 1) / 2; // 1 front, 0 back
