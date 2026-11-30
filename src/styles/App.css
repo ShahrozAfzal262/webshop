@@ -197,43 +197,82 @@ img {
   cursor: grabbing;
 }
 
+/* Same backdrop as .shop::before, so photos can blend into it */
+.lineup,
+.single {
+  background: radial-gradient(
+    ellipse at 42% 72%,
+    #e8e4dc 0,
+    #f3f1ec 58%
+  );
+}
+
 .strip {
   position: absolute;
   inset: 0;
-  overflow: hidden;
+  overflow: visible;
 }
 
+/* Position, scale and opacity are driven every frame from Lineup.jsx,
+   so the card itself must never have a CSS transition. */
 .item {
   position: absolute;
+  top: 0;
+  left: 0;
   display: block;
   overflow: visible;
   padding: 0;
   border: 0;
   outline: none;
   background: transparent;
-  transform-origin: center center;
+  /* scale from the feet, so every model stays on the floor line */
+  transform-origin: center bottom;
   backface-visibility: hidden;
-  will-change: transform, opacity;
+  will-change: transform, opacity, filter;
+  transition: none;
+  /* "darken" keeps the model and drops the light studio backdrop
+     into the page colour, so no grey box shows. */
+  mix-blend-mode: darken;
+}
 
-  transition: none !important;
+/* Very thin fade on the edges only, so the whole photo stays visible
+   but there is no hard box line around it */
+.item img,
+.figure img {
+  -webkit-mask-image:
+    linear-gradient(to right, transparent 0, #000 4%, #000 96%, transparent 100%),
+    linear-gradient(to bottom, transparent 0, #000 3%, #000 97%, transparent 100%);
+  -webkit-mask-composite: source-in;
+  mask-image:
+    linear-gradient(to right, transparent 0, #000 4%, #000 96%, transparent 100%),
+    linear-gradient(to bottom, transparent 0, #000 3%, #000 97%, transparent 100%);
+  mask-composite: intersect;
 }
 
 .item img {
   display: block;
   width: 100%;
   height: 100%;
+  /* contain = show the full picture, never crop it */
   object-fit: contain;
-  object-position: center;
-  border-radius: 10px;
+  object-position: center bottom;
   pointer-events: none;
   user-select: none;
   backface-visibility: hidden;
-
-  transition: filter .45s ease;
+  /* one-time fade-in when the page opens; no hover movement */
+  animation: cardIn 1.2s cubic-bezier(.22, 1, .36, 1) both;
+  animation-delay: calc(var(--i, 0) * 70ms);
 }
 
-.item:hover img {
-  filter: drop-shadow(0 16px 18px #24231f25);
+@keyframes cardIn {
+  from {
+    opacity: 0;
+    transform: translateY(40px) scale(.92);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
 
 
@@ -280,8 +319,11 @@ img {
   left: 44%;
   bottom: 3vh;
   height: min(78vh, 820px);
-  width: min(48vw, 500px);
-  transform: translateX(-50%);
+  --figure-w: min(48vw, 500px);
+  width: var(--figure-w);
+  /* margin instead of transform: a transform would isolate the image
+     and stop it from blending with the page background */
+  margin-left: calc(var(--figure-w) / -2);
   background: transparent;
 }
 
@@ -291,7 +333,7 @@ img {
   height: 100%;
   object-fit: contain;
   object-position: center bottom;
-  transition: filter .5s ease;
+  mix-blend-mode: darken;
 }
 
 /* =========================================
@@ -470,26 +512,6 @@ img {
 
 
 
-/* SLOW & SMOOTH CAROUSEL */
-
-.lineup {
-  cursor: grab;
-  touch-action: pan-y;
-  user-select: none;
-}
-
-.item {
-  will-change: transform, opacity;
-  backface-visibility: hidden;
-  transition:
-    opacity 1.2s ease-in-out,
-    filter 1s ease-in-out !important;
-}
-
-.item img {
-  transition: filter .8s ease-in-out;
-}
-
 /* FIXED PRODUCT PANEL */
 
 .panel {
@@ -500,15 +522,6 @@ img {
 
 /* FIXED BAG */
 
-.bag {
-  transition: background .35s ease, box-shadow .35s ease !important;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .item img {
-    animation: none;
-  }
-}
 
 
 
@@ -786,7 +799,7 @@ img {
   .figure {
     left: 38%;
     bottom: 18vh;
-    width: min(55vw, 320px);
+    --figure-w: min(55vw, 320px);
     height: 50vh;
   }
 
@@ -910,41 +923,4 @@ img {
     transition-duration: .01ms !important;
     scroll-behavior: auto !important;
   }
-}
-
-
-
-/* SMOOTH CAROUSEL EXIT */
-
-.strip {
-  overflow: visible;
-}
-
-.lineup {
-  overflow: hidden;
-}
-
-.item {
-  transition:
-    opacity 0.8s ease-in-out,
-    filter 0.8s ease-in-out !important;
-  will-change: transform, opacity;
-}
-
-.item img {
-  transition: filter 0.5s ease;
-}
-/* CAROUSEL POSITION STABILITY FIX */
-
-.lineup .item {
-  transition: none !important;
-  animation: none !important;
-  will-change: transform, opacity;
-}
-
-.lineup .item img {
-  transition: filter 0.2s ease !important;
-  animation: none !important;
-  backface-visibility: hidden;
-  position : sticky;
 }

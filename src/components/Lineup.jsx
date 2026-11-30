@@ -1,17 +1,34 @@
-
 import { useEffect, useRef } from "react";
+
+// Per-frame easing: closer to 1 = slower, smoother glide.
+const EASE = 0.9;
+// Scroll/drag distance (px) that moves the row by one look.
+const SCROLL_PER_LOOK = 600;
+const DRAG_PER_LOOK = 320;
+// Space between models: 1.4 = the gap is 40% of a card's width.
+// Higher = more space between pictures, but smaller pictures.
+const GAP = 1.4;
 
 const mod = (value, length) =>
   ((value % length) + length) % length;
 
+const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+
+/*
+  "Try the look" circle: the models stand on a floor circle seen from
+  the front. Scrolling walks them around it: the front model is the
+  biggest, models at the sides get smaller and step back, then fade
+  and pass behind to come round again.
+*/
 export default function Lineup({ looks, start, onPick, onFocus }) {
   const wrap = useRef(null);
   const strip = useRef(null);
   const initialStart = useRef(start);
 
   const state = useRef({
-    angle: start,
-    targetAngle: start,
+    position: start,
+    target: start,
+    lastDrawn: null,
     velocity: 0,
     down: false,
     moved: false,
@@ -20,70 +37,66 @@ export default function Lineup({ looks, start, onPick, onFocus }) {
     clickedIndex: null,
     focus: start,
     centerX: 0,
-    centerY: 0,
-    radiusX: 0,
-    radiusY: 0,
+    floorY: 0,
+    halfWidth: 0,
+    radius: 0,
+    rise: 0,
     cardWidth: 0,
     cardHeight: 0,
-    step: (Math.PI * 2) / Math.max(looks.length, 1),
   });
 
   useEffect(() => {
     const element = wrap.current;
-    const gallery = state.current;
+    const row = state.current;
+    const count = looks.length;
 
-    if (!element || !strip.current || !looks.length) return;
+    if (!element || !strip.current || !count) return;
 
-    gallery.angle = mod(initialStart.current, looks.length);
-    gallery.targetAngle = gallery.angle;
-    gallery.velocity = 0;
-    gallery.step = (Math.PI * 2) / looks.length;
+    row.position = mod(initialStart.current, count);
+    row.target = row.position;
+    row.velocity = 0;
+    row.lastDrawn = null;
 
     let raf;
     let previousTime = 0;
 
     const updateSize = () => {
-      const mobile = element.clientWidth <= 700;
+      row.lastDrawn = null; // force a redraw at the new size
 
-      const panelWidth = Math.min(330, element.clientWidth * 0.29);
+      const width = element.clientWidth;
+      const height = element.clientHeight;
+      const mobile = width <= 700;
+
+      // Desktop: the row lives left of the product panel.
+      const panelWidth = Math.min(330, width * 0.29);
       const galleryWidth = mobile
-        ? element.clientWidth - 24
-        : element.clientWidth * 0.95 - panelWidth - 24;
+        ? width
+        : width * 0.95 - panelWidth - 40;
 
-      const slot = Math.max(12, galleryWidth / (mobile ? 2.6 : 2.8));
+      row.centerX = galleryWidth / 2;
+      row.halfWidth = galleryWidth / 2;
 
-      gallery.cardWidth = Math.min(
-        slot * (mobile ? 0.86 : 0.82),
-        mobile ? 145 : 220
-      );
+      // Radius of the circle: the side models reach the edge of the
+      // gallery (on phones they walk a little off-screen).
+      row.radius = galleryWidth * (mobile ? 0.7 : 0.48);
 
-      gallery.cardHeight = Math.min(
-        gallery.cardWidth * (14 / 9),
-        element.clientHeight * (mobile ? 0.52 : 0.48),
-        mobile ? 260 : 340
-      );
+      // Distance between two neighbouring models at the front.
+      const neighbour = row.radius * Math.sin((Math.PI * 2) / count);
 
-      gallery.centerX = mobile
-        ? element.clientWidth / 2
-        : galleryWidth / 2;
+      // Card size comes from that distance, so there is always a clear
+      // gap between models. Photos are 2:3.
+      const maxHeight = mobile
+        ? Math.min(height * 0.42, 380)
+        : Math.min(height * 0.6, 600);
 
-      gallery.centerY = element.clientHeight * 0.58;
+      row.cardWidth = Math.min(neighbour / GAP, maxHeight / 1.5);
+      row.cardHeight = row.cardWidth * 1.5;
 
-      gallery.radiusX = Math.max(
-        100,
-        Math.min(
-          galleryWidth * 0.40,
-          element.clientWidth * (mobile ? 0.40 : 0.37)
-        )
-      );
+      // How much higher the back of the circle sits (perspective).
+      row.rise = row.cardHeight * 0.2;
 
-      gallery.radiusY = Math.max(
-        55,
-        Math.min(
-          element.clientHeight * (mobile ? 0.14 : 0.16),
-          element.clientHeight * 0.18
-        )
-      );
+      // Floor line the models stand on (above the bag button on mobile).
+      row.floorY = mobile ? height - 96 : height * 0.93;
     };
 
     const handleWheel = (event) => {
@@ -97,27 +110,23 @@ export default function Lineup({ looks, start, onPick, onFocus }) {
       if (event.deltaMode === 1) movement *= 16;
       if (event.deltaMode === 2) movement *= element.clientWidth;
 
-      if (movement === 0) return;
-
-      gallery.targetAngle += movement / 1600;
-      gallery.velocity = 0;
+      // The row follows the scroll directly; nothing moves on its own.
+      row.target += movement / SCROLL_PER_LOOK;
     };
 
     const down = (event) => {
       if (event.button !== 0) return;
       if (event.type === "pointerdown" && event.pointerType === "mouse") return;
 
-      gallery.down = true;
-      gallery.moved = false;
-      gallery.velocity = 0;
+      row.down = true;
+      row.moved = false;
+      row.velocity = 0;
 
-      gallery.startX = event.clientX;
-      gallery.lastX = event.clientX;
+      row.startX = event.clientX;
+      row.lastX = event.clientX;
 
       const card = event.target.closest("[data-look-index]");
-      gallery.clickedIndex = card
-        ? Number(card.dataset.lookIndex)
-        : null;
+      row.clickedIndex = card ? Number(card.dataset.lookIndex) : null;
 
       if (event.pointerId !== undefined) {
         element.setPointerCapture(event.pointerId);
@@ -126,41 +135,42 @@ export default function Lineup({ looks, start, onPick, onFocus }) {
 
     const move = (event) => {
       if (event.type === "pointermove" && event.pointerType === "mouse") return;
-      if (!gallery.down) return;
+      if (!row.down) return;
 
-      const difference = event.clientX - gallery.lastX;
-      gallery.lastX = event.clientX;
+      const difference = event.clientX - row.lastX;
+      row.lastX = event.clientX;
 
-      const movement = -difference / 1600;
+      const movement = -difference / DRAG_PER_LOOK;
 
-      gallery.targetAngle += movement;
-      gallery.velocity = movement * 0.18;
+      row.target += movement;
+      row.velocity = movement;
 
-      if (Math.abs(event.clientX - gallery.startX) > 6) {
-        gallery.moved = true;
+      if (Math.abs(event.clientX - row.startX) > 6) {
+        row.moved = true;
       }
     };
 
     const up = (event) => {
       if (event.type === "pointerup" && event.pointerType === "mouse") return;
-      if (!gallery.down) return;
+      if (!row.down) return;
 
       if (event.type === "pointercancel") {
-        gallery.clickedIndex = null;
-        gallery.moved = true;
-        gallery.velocity = 0;
+        row.clickedIndex = null;
+        row.moved = true;
+        row.velocity = 0;
       }
 
-      gallery.down = false;
+      row.down = false;
 
-      if (!gallery.moved && gallery.clickedIndex !== null) {
-        onPick(gallery.clickedIndex);
-      } else if (gallery.moved) {
-        gallery.targetAngle += gallery.velocity * 5;
-        gallery.velocity = 0;
+      if (!row.moved && row.clickedIndex !== null) {
+        onPick(row.clickedIndex);
+      } else if (row.moved) {
+        // A little momentum after a swipe.
+        row.target += row.velocity * 6;
+        row.velocity = 0;
       }
 
-      gallery.clickedIndex = null;
+      row.clickedIndex = null;
     };
 
     updateSize();
@@ -185,63 +195,64 @@ export default function Lineup({ looks, start, onPick, onFocus }) {
 
       previousTime = time;
 
-      if (!gallery.down && gallery.velocity !== 0) {
-        gallery.targetAngle += gallery.velocity * delta;
-        gallery.velocity *= Math.pow(0.90, delta);
+      const difference = row.target - row.position;
 
-        if (Math.abs(gallery.velocity) < 0.00001) {
-          gallery.velocity = 0;
-          gallery.targetAngle = gallery.angle;
-        }
+      if (Math.abs(difference) < 0.0005) {
+        row.position = row.target;
+      } else {
+        row.position += difference * (1 - Math.pow(EASE, delta));
       }
 
-      const difference = gallery.targetAngle - gallery.angle;
-
-      gallery.angle += difference * (1 - Math.pow(0.90, delta));
-
-      if (Math.abs(difference) < 0.00001) {
-        gallery.angle = gallery.targetAngle;
+      // Nothing changed since the last frame: leave the cards alone,
+      // so they sit perfectly still.
+      if (row.position === row.lastDrawn) {
+        raf = requestAnimationFrame(tick);
+        return;
       }
 
-      const visibleAngle = mod(gallery.angle, looks.length);
+      // Speed this frame -> a light motion blur while the row slides.
+      const speed =
+        row.lastDrawn === null ? 0 : Math.abs(row.position - row.lastDrawn);
+      const motionBlur = Math.min(speed * 30, 2.5);
+
+      row.lastDrawn = row.position;
+
+      const step = (Math.PI * 2) / count;
 
       Array.from(strip.current.children).forEach((card, index) => {
-        const angle = (index - visibleAngle) * gallery.step;
+        // Where this model is on the circle: 0 = front centre.
+        const offset =
+          mod(index - row.position + count / 2, count) - count / 2;
+        const angle = offset * step;
 
-        const front = Math.cos(angle);
-        const depth = (front + 1) / 2;
+        const front = Math.cos(angle); // 1 front, 0 sides, -1 back
+        const depth = (front + 1) / 2; // 1 front, 0 back
 
-        const x = gallery.centerX + Math.sin(angle) * gallery.radiusX;
-        const y = gallery.centerY + Math.cos(angle) * gallery.radiusY;
+        const x = row.centerX + Math.sin(angle) * row.radius;
+        // Models further back stand a little higher (perspective).
+        const floor = row.floorY - (1 - depth) * row.rise * 2;
 
-        const scale = 0.76 + depth * 0.24;
+        const scale = 0.55 + depth * 0.45;
+        const opacity = clamp((front + 0.25) / 0.5, 0, 1);
+        const blur = clamp((0.45 - front) * 3, 0, 2.5) + motionBlur;
 
-        const opacity = Math.max(
-          0,
-          Math.min(1, (front + 0.12) / 0.55)
-        );
+        card.style.width = `${row.cardWidth}px`;
+        card.style.height = `${row.cardHeight}px`;
 
-        card.style.left = `${x}px`;
-        card.style.top = `${y}px`;
-        card.style.width = `${gallery.cardWidth}px`;
-        card.style.height = `${gallery.cardHeight}px`;
+        card.style.opacity = opacity.toFixed(3);
+        card.style.visibility = opacity < 0.01 ? "hidden" : "visible";
+        card.style.pointerEvents = opacity > 0.5 ? "auto" : "none";
+        card.style.zIndex = `${Math.round(1 + depth * 20)}`;
+        card.style.filter = blur > 0.05 ? `blur(${blur.toFixed(2)}px)` : "none";
 
-        card.style.opacity = `${opacity}`;
-        card.style.visibility = "visible";
-        card.style.pointerEvents = opacity > 0.65 ? "auto" : "none";
-        card.style.zIndex = `${Math.round(1 + depth * 10)}`;
-
-        card.style.transform = `
-          translate(-50%, -50%)
-          scale(${scale})
-          rotate(${Math.sin(angle) * 3}deg)
-        `;
+        // Feet stay on the floor line: anchor each card at its bottom centre.
+        card.style.transform = `translate3d(${x.toFixed(2)}px, ${floor.toFixed(2)}px, 0) translate(-50%, -100%) scale(${scale.toFixed(4)})`;
       });
 
-      const focus = mod(Math.round(visibleAngle), looks.length);
+      const focus = mod(Math.round(row.position), count);
 
-      if (focus !== gallery.focus) {
-        gallery.focus = focus;
+      if (focus !== row.focus) {
+        row.focus = focus;
         onFocus(focus);
       }
 
@@ -267,11 +278,7 @@ export default function Lineup({ looks, start, onPick, onFocus }) {
   }, [looks, onPick, onFocus]);
 
   return (
-    <div
-      className="lineup"
-      ref={wrap}
-      aria-label="Right to left circular gallery"
-    >
+    <div className="lineup" ref={wrap} aria-label="Looks lineup">
       <div className="strip" ref={strip}>
         {looks.map((look, index) => (
           <button
@@ -280,6 +287,7 @@ export default function Lineup({ looks, start, onPick, onFocus }) {
             type="button"
             data-look-index={index}
             aria-label={`View ${look.name}`}
+            style={{ "--i": index }}
           >
             <img
               src={look.image}
