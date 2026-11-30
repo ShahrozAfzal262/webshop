@@ -230,9 +230,6 @@ img {
   backface-visibility: hidden;
   will-change: transform, opacity, filter;
   transition: none;
-  /* "darken" keeps the model and drops the light studio backdrop
-     into the page colour, so no grey box shows. */
-  mix-blend-mode: darken;
 }
 
 /* Very thin fade on the edges only, so the whole photo stays visible
@@ -333,7 +330,6 @@ img {
   height: 100%;
   object-fit: contain;
   object-position: center bottom;
-  mix-blend-mode: darken;
 }
 
 /* =========================================
